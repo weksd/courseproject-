@@ -1,0 +1,364 @@
+import javax.swing.*;
+import javax.swing.table.AbstractTableModel;
+import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+public class Main {
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            try {
+                UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            new MainFrame().setVisible(true);
+        });
+    }
+}
+class MainFrame extends JFrame {
+    private JTextField functionField;
+    private JTextField aField, bField, nField;
+    private JComboBox<String> methodComboBox;
+    private JTextArea resultArea;
+    private JTable resultTable;
+    private ResultTableModel tableModel;
+    private GraphPanel graphPanel;
+    public MainFrame() {
+        setTitle("Калькулятор интегралов");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setSize(1000, 700);
+        setLocationRelativeTo(null);
+        initializeComponents();
+        setupLayout();
+    }
+    private void initializeComponents() {
+        functionField = new JTextField("sin(x)", 20);
+        aField = new JTextField("0", 5);
+        bField = new JTextField("3.14159", 5);
+        nField = new JTextField("1000", 5);
+        methodComboBox = new JComboBox<>(new String[]{
+                "Метод средних прямоугольников", "Метод левых прямоугольников",
+                "Метод правых прямоугольников", "Метод трапеций"
+        });
+        resultArea = new JTextArea(10, 30);
+        resultArea.setEditable(false);
+        tableModel = new ResultTableModel();
+        resultTable = new JTable(tableModel);
+        graphPanel = new GraphPanel();
+    }
+    private void setupLayout() {
+        setLayout(new BorderLayout());
+        JPanel inputPanel = new JPanel(new GridLayout(5, 2, 5, 5));
+        inputPanel.setBorder(BorderFactory.createTitledBorder("Параметры интегрирования"));
+        inputPanel.add(new JLabel("Функция f(x):"));
+        inputPanel.add(functionField);
+        inputPanel.add(new JLabel("Нижний предел a:"));
+        inputPanel.add(aField);
+        inputPanel.add(new JLabel("Верхний предел b:"));
+        inputPanel.add(bField);
+        inputPanel.add(new JLabel("Число разбиений n:"));
+        inputPanel.add(nField);
+        inputPanel.add(new JLabel("Метод:"));
+        inputPanel.add(methodComboBox);
+        JPanel buttonPanel = new JPanel();
+        JButton calculateButton = new JButton("Вычислить");
+        JButton compareButton = new JButton("Сравнить методы");
+        JButton clearButton = new JButton("Очистить");
+        calculateButton.addActionListener(new CalculateButtonListener());
+        compareButton.addActionListener(new CompareButtonListener());
+        clearButton.addActionListener(e -> clearResults());
+        buttonPanel.add(calculateButton);
+        buttonPanel.add(compareButton);
+        buttonPanel.add(clearButton);
+        JPanel mainPanel = new JPanel(new BorderLayout());
+        mainPanel.add(inputPanel, BorderLayout.NORTH);
+        mainPanel.add(buttonPanel, BorderLayout.CENTER);
+        JTabbedPane resultTabbedPane = new JTabbedPane();
+        resultTabbedPane.addTab("Результаты", new JScrollPane(resultArea));
+        resultTabbedPane.addTab("Сравнение", new JScrollPane(resultTable));
+        resultTabbedPane.addTab("График", graphPanel);
+        add(mainPanel, BorderLayout.NORTH);
+        add(resultTabbedPane, BorderLayout.CENTER);
+    }
+    private class CalculateButtonListener implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            try {
+                double a = Double.parseDouble(aField.getText());
+                double b = Double.parseDouble(bField.getText());
+                int n = Integer.parseInt(nField.getText());
+                String functionStr = functionField.getText();
+                int methodIndex = methodComboBox.getSelectedIndex();
+                IntegralCalculator calculator = new IntegralCalculator(functionStr);
+                double result = 0;
+                String methodName = "";
+                switch (methodIndex) {
+                    case 0:
+                        result = calculator.rectangleMethod(a, b, n, "middle");
+                        methodName = "Средние прямоугольники";
+                        break;
+                    case 1:
+                        result = calculator.rectangleMethod(a, b, n, "left");
+                        methodName = "Левые прямоугольники";
+                        break;
+                    case 2:
+                        result = calculator.rectangleMethod(a, b, n, "right");
+                        methodName = "Правые прямоугольники";
+                        break;
+                    case 3:
+                        result = calculator.trapezoidalMethod(a, b, n);
+                        methodName = "Трапеции";
+                        break;
+                }
+                String output = String.format(
+                        "Функция: f(x) = %s\nПределы: [%.3f, %.3f]\nРазбиений: %d\nМетод: %s\nРезультат: %.6f\nШаг: %.6f\n\n",
+                        functionStr, a, b, n, methodName, result, (b - a) / n
+                );
+                resultArea.append(output);
+                graphPanel.setFunction(calculator.getFunction());
+                graphPanel.setIntegrationRange(a, b);
+                graphPanel.setN(n);
+                graphPanel.setMethodIndex(methodIndex);
+                graphPanel.repaint();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(MainFrame.this,
+                        "Ошибка: " + ex.getMessage(), "Ошибка", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    private class CompareButtonListener implements ActionListener {
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            try {
+                double a = Double.parseDouble(aField.getText());
+                double b = Double.parseDouble(bField.getText());
+                String functionStr = functionField.getText();
+                int[] nValues = {10, 50, 100, 500, 1000, 5000};
+                tableModel.clear();
+                IntegralCalculator calculator = new IntegralCalculator(functionStr);
+                for (int n : nValues) {
+                    double rectMiddle = calculator.rectangleMethod(a, b, n, "middle");
+                    double rectLeft = calculator.rectangleMethod(a, b, n, "left");
+                    double rectRight = calculator.rectangleMethod(a, b, n, "right");
+                    double trapezoidal = calculator.trapezoidalMethod(a, b, n);
+                    tableModel.addResult(n, rectMiddle, rectLeft, rectRight, trapezoidal, (b - a) / n);
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(MainFrame.this,
+                        "Ошибка: " + ex.getMessage(), "Ошибка", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    private void clearResults() {
+        resultArea.setText("");
+        tableModel.clear();
+        graphPanel.clear();
+    }
+}
+class IntegralCalculator {
+    private Function<Double, Double> function;
+    private String functionStr;
+    public IntegralCalculator(String functionStr) {
+        this.functionStr = functionStr;
+        this.function = FunctionParser.parseFunction(functionStr);
+    }
+    public double rectangleMethod(double a, double b, int n, String method) {
+        if (n <= 0) throw new IllegalArgumentException("n должно быть > 0");
+        if (a >= b) throw new IllegalArgumentException("a должно быть меньше b");
+        double h = (b - a) / n;
+        double sum = 0.0;
+        for (int i = 0; i < n; i++) {
+            double x = 0;
+            switch (method) {
+                case "left":
+                    x = a + i * h;
+                    break;
+                case "right":
+                    x = a + (i + 1) * h;
+                    break;
+                case "middle":
+                    x = a + (i + 0.5) * h;
+                    break;
+                default:
+                    throw new IllegalArgumentException("Неизвестный метод: " + method);
+            }
+            sum += function.apply(x);
+        }
+        return sum * h;
+    }
+    public double trapezoidalMethod(double a, double b, int n) {
+        if (n <= 0) throw new IllegalArgumentException("n должно быть > 0");
+        if (a >= b) throw new IllegalArgumentException("a должно быть меньше b");
+        double h = (b - a) / n;
+        double sum = (function.apply(a) + function.apply(b)) / 2.0;
+        for (int i = 1; i < n; i++) {
+            double x = a + i * h;
+            sum += function.apply(x);
+        }
+        return sum * h;
+    }
+    public Function<Double, Double> getFunction() {
+        return function;
+    }
+}
+class FunctionParser {
+    public static Function<Double, Double> parseFunction(String functionStr) {
+        return x -> {
+            try {
+                String expression = functionStr.toLowerCase();
+                if (expression.equals("sin(x)")) {
+                    return Math.sin(x);
+                } else if (expression.equals("cos(x)")) {
+                    return Math.cos(x);
+                } else if (expression.equals("x^2") || expression.equals("x*x") || expression.equals("x*2")) {
+                    return x * x;
+                } else if (expression.equals("x^3") || expression.equals("x*x*x") || expression.equals("x*3")) {
+                    return x * x * x;
+                } else if (expression.equals("exp(x)") || expression.equals("e^x")) {
+                    return Math.exp(x);
+                } else if (expression.equals("1/x")) {
+                    return 1.0 / x;
+                } else if (expression.equals("sqrt(x)")) {
+                    return Math.sqrt(x);
+                } else if (expression.equals("x")) {
+                    return x;
+                } else if (expression.equals("2*x")) {
+                    return 2 * x;
+                } else if (expression.equals("3*x")) {
+                    return 3 * x;
+                } else {
+                    if (expression.contains("x")) {
+                        return x;
+                    } else {
+                        return Double.parseDouble(expression);
+                    }
+                }
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Не удалось вычислить функцию: " + functionStr +
+                        ". Поддерживаемые функции: sin(x), cos(x), x^2, exp(x), 1/x, sqrt(x), x, 2*x и т.д.");
+            }
+        };
+    }
+}
+class GraphPanel extends JPanel {
+    private Function<Double, Double> function;
+    private double a = 0, b = 1;
+    private int n = 10;
+    private int methodIndex = 0;
+    public void setFunction(Function<Double, Double> function) {
+        this.function = function;
+    }
+    public void setIntegrationRange(double a, double b) {
+        this.a = a;
+        this.b = b;
+    }
+    public void setN(int n) {
+        this.n = n;
+    }
+    public void setMethodIndex(int methodIndex) {
+        this.methodIndex = methodIndex;
+    }
+    public void clear() {
+        this.function = null;
+        repaint();
+    }
+    @Override
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        Graphics2D g2d = (Graphics2D) g;
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        if (function == null) {
+            // Рисуем сообщение, если функция не задана
+            g2d.setColor(Color.GRAY);
+            g2d.drawString("Введите функцию и нажмите 'Вычислить'", 50, 50);
+            return;
+        }
+        int width = getWidth();
+        int height = getHeight();
+        int padding = 50;
+        g2d.setColor(Color.BLACK);
+        g2d.drawLine(padding, height - padding, width - padding, height - padding); // X ось
+        g2d.drawLine(padding, padding, padding, height - padding);
+        double minY = Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
+        int points = 100;
+        for (int i = 0; i <= points; i++) {
+            double x = a + (b - a) * i / points;
+            try {
+                double y = function.apply(x);
+                if (!Double.isNaN(y) && !Double.isInfinite(y)) {
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            } catch (Exception e) {
+            }
+        }
+        if (minY > maxY) {
+            minY = -1;
+            maxY = 1;
+        }
+        double yRange = maxY - minY;
+        minY -= yRange * 0.1;
+        maxY += yRange * 0.1;
+        double xScale = (width - 2 * padding) / (b - a);
+        double yScale = (height - 2 * padding) / (maxY - minY);
+        g2d.setColor(Color.BLUE);
+        for (int i = 0; i < points; i++) {
+            double x1 = a + (b - a) * i / points;
+            double x2 = a + (b - a) * (i + 1) / points;
+            try {
+                double y1 = function.apply(x1);
+                double y2 = function.apply(x2);
+                if (!Double.isNaN(y1) && !Double.isNaN(y2) &&
+                        !Double.isInfinite(y1) && !Double.isInfinite(y2)) {
+                    int x1px = padding + (int)((x1 - a) * xScale);
+                    int y1px = height - padding - (int)((y1 - minY) * yScale);
+                    int x2px = padding + (int)((x2 - a) * xScale);
+                    int y2px = height - padding - (int)((y2 - minY) * yScale);
+                    g2d.drawLine(x1px, y1px, x2px, y2px);
+                }
+            } catch (Exception e) {
+            }
+        }
+        g2d.drawString(String.format("%.2f", a), padding, height - padding + 20);
+        g2d.drawString(String.format("%.2f", b), width - padding - 20, height - padding + 20);
+    }
+}
+class ResultTableModel extends AbstractTableModel {
+    private final String[] columnNames = {"n", "Шаг h", "Прямоуг. (сред)", "Прямоуг. (лев)", "Прямоуг. (прав)", "Трапеции"};
+    private List<Object[]> data = new ArrayList<>();
+    public void addResult(int n, double rectMiddle, double rectLeft, double rectRight, double trapezoidal, double h) {
+        data.add(new Object[]{
+                n,
+                String.format("%.6f", h),
+                String.format("%.6f", rectMiddle),
+                String.format("%.6f", rectLeft),
+                String.format("%.6f", rectRight),
+                String.format("%.6f", trapezoidal)
+        });
+        fireTableDataChanged();
+    }
+    public void clear() {
+        data.clear();
+        fireTableDataChanged();
+    }
+    @Override
+    public int getRowCount() {
+        return data.size();
+    }
+    @Override
+    public int getColumnCount() {
+        return columnNames.length;
+    }
+    @Override
+    public Object getValueAt(int rowIndex, int columnIndex) {
+        return data.get(rowIndex)[columnIndex];
+    }
+    @Override
+    public String getColumnName(int column) {
+        return columnNames[column];
+    }
+}
